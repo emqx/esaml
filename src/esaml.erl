@@ -40,7 +40,10 @@
 -type localized_string() :: string() | [{Locale :: atom(), LocalizedString :: string()}].
 -type name_format() :: email | x509 | windows | krb | persistent | transient | unknown.
 -type logout_reason() :: user | admin.
--type status_code() :: success | request_error | response_error | bad_version | authn_failed | bad_attr | denied | bad_binding | unknown.
+-type status_code() :: success | request_error | response_error | bad_version | authn_failed | bad_attr | denied | bad_binding | unknown |
+    'Requester' | 'Responder' | 'InvalidNameIDPolicy' | 'NoAuthnContext' | 'NoAvailableIDP' | 'NoPassive' | 'NoSupportedIDP' |
+    'PartialLogout' | 'ProxyCountExceeded' | 'RequestUnsupported' | 'RequestVersionDeprecated' | 'RequestVersionTooHigh' |
+    'RequestVersionTooLow' | 'ResourceNotRecognized' | 'TooManyResponses' | 'UnknownAttrProfile' | 'UnknownPrincipal'.
 -type version() :: string().
 -type datetime() :: string() | binary().
 -type condition() :: {not_before, esaml:datetime()} | {not_on_or_after, esaml:datetime()} | {audience, string()}.
@@ -88,14 +91,30 @@ nameid_map(S) when is_list(S) -> unknown.
 subject_method_map("urn:oasis:names:tc:SAML:2.0:cm:bearer") -> bearer;
 subject_method_map(_) -> unknown.
 
--spec status_code_map(string()) -> status_code() | atom().
+-spec status_code_map(string()) -> status_code().
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:Success") -> success;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:VersionMismatch") -> bad_version;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:AuthnFailed") -> authn_failed;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:InvalidAttrNameOrValue") -> bad_attr;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestDenied") -> denied;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:UnsupportedBinding") -> bad_binding;
-status_code_map(Urn = "urn:" ++ _) -> list_to_atom(lists:last(string:tokens(Urn, ":")));
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:Requester") -> 'Requester';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:Responder") -> 'Responder';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:InvalidNameIDPolicy") -> 'InvalidNameIDPolicy';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext") -> 'NoAuthnContext';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoAvailableIDP") -> 'NoAvailableIDP';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoPassive") -> 'NoPassive';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoSupportedIDP") -> 'NoSupportedIDP';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:PartialLogout") -> 'PartialLogout';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:ProxyCountExceeded") -> 'ProxyCountExceeded';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestUnsupported") -> 'RequestUnsupported';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestVersionDeprecated") -> 'RequestVersionDeprecated';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooHigh") -> 'RequestVersionTooHigh';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooLow") -> 'RequestVersionTooLow';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:ResourceNotRecognized") -> 'ResourceNotRecognized';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:TooManyResponses") -> 'TooManyResponses';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:UnknownAttrProfile") -> 'UnknownAttrProfile';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:UnknownPrincipal") -> 'UnknownPrincipal';
 status_code_map(S) when is_list(S) -> unknown.
 
 -spec rev_status_code_map(status_code()) -> string().
@@ -116,7 +135,8 @@ logout_reason_map(S) when is_list(S) -> unknown.
 rev_logout_reason_map(user) -> "urn:oasis:names:tc:SAML:2.0:logout:user";
 rev_logout_reason_map(admin) -> "urn:oasis:names:tc:SAML:2.0:logout:admin".
 
--spec common_attrib_map(string()) -> atom().
+%% Attributes that are not in this list keep their name as a string.
+-spec common_attrib_map(string()) -> atom() | string().
 common_attrib_map("urn:oid:2.16.840.1.113730.3.1.3") -> employeeNumber;
 common_attrib_map("urn:oid:1.3.6.1.4.1.5923.1.1.1.6") -> eduPersonPrincipalName;
 common_attrib_map("urn:oid:0.9.2342.19200300.100.1.3") -> mail;
@@ -130,8 +150,8 @@ common_attrib_map("urn:oid:1.3.6.1.4.1.5923.1.1.1.9") -> eduPersonScopedAffiliat
 common_attrib_map("urn:oid:2.16.840.1.113730.3.1.4") -> employeeType;
 common_attrib_map("urn:oid:0.9.2342.19200300.100.1.1") -> uid;
 common_attrib_map("urn:oid:2.5.4.4") -> surName;
-common_attrib_map(Uri = "http://" ++ _) -> list_to_atom(lists:last(string:tokens(Uri, "/")));
-common_attrib_map(Other) when is_list(Other) -> list_to_atom(Other).
+common_attrib_map(Uri = "http://" ++ _) -> lists:last(string:tokens(Uri, "/"));
+common_attrib_map(Other) when is_list(Other) -> Other.
 
 -include("xmerl_xpath_macros.hrl").
 
@@ -265,7 +285,7 @@ decode_assertion_conditions(Xml) ->
         end
     ], []).
 
--spec decode_assertion_attributes(#xmlElement{}) -> {ok, [{atom(), string()}]} | {error, term()}.
+-spec decode_assertion_attributes(#xmlElement{}) -> {ok, [{atom() | string(), string() | [string()]}]} | {error, term()}.
 decode_assertion_attributes(Xml) ->
     Ns = [{"saml", 'urn:oasis:names:tc:SAML:2.0:assertion'}],
     Attrs = xmerl_xpath:string("/saml:AttributeStatement/saml:Attribute", Xml, [{namespace, Ns}]),
@@ -589,7 +609,13 @@ decode_attributes_test() ->
     {Doc, _} = xmerl_scan:string("<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"test\"><saml:Subject><saml:NameID>foobar</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData Recipient=\"foobar123\" /></saml:SubjectConfirmation></saml:Subject><saml:AttributeStatement><saml:Attribute Name=\"urn:oid:0.9.2342.19200300.100.1.3\"><saml:AttributeValue>test@test.com</saml:AttributeValue></saml:Attribute><saml:Attribute Name=\"foo\"><saml:AttributeValue>george</saml:AttributeValue><saml:AttributeValue>bar</saml:AttributeValue></saml:Attribute><saml:Attribute Name=\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"><saml:AttributeValue>test@test.com</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>", [{namespace_conformant, true}]),
     Assertion = decode_assertion(Doc),
     {ok, #esaml_assertion{attributes = Attrs}} = Assertion,
-    [{emailaddress, "test@test.com"}, {foo, ["george", "bar"]}, {mail, "test@test.com"}] = lists:sort(Attrs).
+    [{mail, "test@test.com"}, {"emailaddress", "test@test.com"}, {"foo", ["george", "bar"]}] = lists:sort(Attrs).
+
+status_code_map_test() ->
+    success = status_code_map("urn:oasis:names:tc:SAML:2.0:status:Success"),
+    'Responder' = status_code_map("urn:oasis:names:tc:SAML:2.0:status:Responder"),
+    unknown = status_code_map("urn:example:status:Other"),
+    unknown = status_code_map("other").
 
 validate_assertion_test() ->
     Now = erlang:localtime_to_universaltime(erlang:localtime()),

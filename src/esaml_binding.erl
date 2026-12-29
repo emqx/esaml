@@ -14,6 +14,8 @@
 -include_lib("xmerl/include/xmerl.hrl").
 -include_lib("public_key/include/public_key.hrl").
 -define(deflate, <<"urn:oasis:names:tc:SAML:2.0:bindings:URL-Encoding:DEFLATE">>).
+%% Limit for the XML document in a received message, in bytes
+-define(MAX_XML_SIZE, 1024 * 1024).
 -define(XML_PROLOG, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>").
 
 -type uri() :: binary() | string().
@@ -39,25 +41,45 @@ xml_payload_type(Xml) ->
     end.
 
 %% @doc Unpack and parse a SAMLResponse with given encoding
--spec decode_response(SAMLEncoding :: binary(), SAMLResponse :: binary()) -> #xmlDocument{}.
+%%
+%% Raises an error when the message is not valid, or when the XML document is
+%% larger than 1 MiB.
+-spec decode_response(SAMLEncoding :: binary(), SAMLResponse :: binary()) -> #xmlElement{}.
 decode_response(?deflate, SAMLResponse) ->
-    scan_xml(zlib:unzip(base64:decode(SAMLResponse)));
+    scan_xml(inflate(base64:decode(SAMLResponse)));
 decode_response(_, SAMLResponse) ->
-	Data = base64:decode(SAMLResponse),
-    XmlData = case (catch zlib:unzip(Data)) of
-        {'EXIT', _} -> Data;
-        Bin -> Bin
+    Data = base64:decode(SAMLResponse),
+    XmlData = try
+        inflate(Data)
+    catch
+        error:Reason when Reason =/= message_too_large -> Data
     end,
     scan_xml(XmlData).
 
-scan_xml(XmlData) when is_binary(XmlData) ->
-    scan_xml(binary_to_list(XmlData));
+scan_xml(XmlData) when byte_size(XmlData) > ?MAX_XML_SIZE ->
+    error(message_too_large);
 scan_xml(XmlData) ->
-	{Xml, _} = xmerl_scan:string(XmlData, [
-        {namespace_conformant, true},
-        {allow_entities, false}
-    ]),
-    Xml.
+    esaml_xml:scan(XmlData).
+
+%% Same as zlib:unzip/1, but stops when the output is too large
+inflate(Data) ->
+    Z = zlib:open(),
+    try
+        ok = zlib:inflateInit(Z, -15),
+        Output = inflate_loop(Z, zlib:safeInflate(Z, Data), 0, []),
+        ok = zlib:inflateEnd(Z),
+        Output
+    after
+        zlib:close(Z)
+    end.
+
+inflate_loop(Z, {Tag, Output}, Size0, Acc) ->
+    Size = Size0 + iolist_size(Output),
+    case Tag of
+        _ when Size > ?MAX_XML_SIZE -> error(message_too_large);
+        continue -> inflate_loop(Z, zlib:safeInflate(Z, []), Size, [Acc | Output]);
+        finished -> iolist_to_binary([Acc | Output])
+    end.
 
 %% @doc Encode a SAMLRequest (or SAMLResponse) as an HTTP-REDIRECT binding
 %%
@@ -153,7 +175,7 @@ decode_response_rejects_external_entity_test() ->
     ok = file:write_file(File, <<"sensitive">>),
     try
         SAMLResponse = base64:encode(malicious_response(File)),
-        assert_entities_not_allowed(catch decode_response(<<"post">>, SAMLResponse))
+        assert_doctype_not_allowed(catch decode_response(<<"post">>, SAMLResponse))
     after
         file:delete(File)
     end.
@@ -163,23 +185,40 @@ decode_response_rejects_deflated_external_entity_test() ->
     ok = file:write_file(File, <<"sensitive">>),
     try
         SAMLResponse = base64:encode(zlib:zip(malicious_response(File))),
-        assert_entities_not_allowed(catch decode_response(?deflate, SAMLResponse))
+        assert_doctype_not_allowed(catch decode_response(?deflate, SAMLResponse))
     after
         file:delete(File)
     end.
 
 decode_response_rejects_internal_entity_test() ->
     SAMLResponse = base64:encode(internal_entity_response()),
-    assert_entities_not_allowed(catch decode_response(<<"post">>, SAMLResponse)).
+    assert_doctype_not_allowed(catch decode_response(<<"post">>, SAMLResponse)).
 
 decode_response_allows_predefined_entity_test() ->
     SAMLResponse = base64:encode(<<"<Response>Tom &amp; Jerry</Response>">>),
     #xmlElement{content = [#xmlText{value = "Tom & Jerry"}]} =
         decode_response(<<"post">>, SAMLResponse).
 
-assert_entities_not_allowed(Result) ->
+decode_response_size_limit_test() ->
+    Xml = fun(Size) -> iolist_to_binary(["<a>", binary:copy(<<"x">>, Size - 7), "</a>"]) end,
+    Max = ?MAX_XML_SIZE,
+    [begin
+        ?assertMatch(#xmlElement{name = "a"}, decode_response(Encoding, base64:encode(Pack(Xml(Max))))),
+        ?assertError(message_too_large, decode_response(Encoding, base64:encode(Pack(Xml(Max + 1)))))
+     end || {Encoding, Pack} <- [
+        {?deflate, fun zlib:zip/1},
+        {<<"post">>, fun zlib:zip/1},
+        {<<"post">>, fun(X) -> X end}
+    ]].
+
+decode_response_rejects_bad_deflate_test() ->
+    Zipped = zlib:zip(<<"<Response>text</Response>">>),
+    [?assertError(_, decode_response(?deflate, base64:encode(Data)))
+     || Data <- [<<>>, <<"not deflate">>, binary:part(Zipped, 0, byte_size(Zipped) - 4)]].
+
+assert_doctype_not_allowed(Result) ->
     ?assertMatch(
-        {'EXIT', {fatal, {{error, entities_not_allowed}, _, _, _}}},
+        {'EXIT', {{invalid_xml, doctype_not_allowed}, _}},
         Result
     ).
 

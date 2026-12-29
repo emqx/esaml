@@ -1,7 +1,10 @@
 %% -*- mode: erlang -*-
-{"1.1.5",
+{"1.1.6",
  [
    {<<".*">>, [
+     {add_module, esaml_xml},
+     {load_module, xmerl_c14n, brutal_purge, soft_purge, []},
+     {load_module, esaml, brutal_purge, soft_purge, []},
      {load_module, esaml_binding, brutal_purge, soft_purge, []},
      {load_module, esaml_util, brutal_purge, soft_purge, []}
    ]}
@@ -9,7 +12,10 @@
  [
    {<<".*">>, [
      {load_module, esaml_binding, brutal_purge, soft_purge, []},
-     {load_module, esaml_util, brutal_purge, soft_purge, []}
+     {load_module, esaml_util, brutal_purge, soft_purge, []},
+     {load_module, esaml, brutal_purge, soft_purge, []},
+     {load_module, xmerl_c14n, brutal_purge, soft_purge, []},
+     {delete_module, esaml_xml}
    ]}
  ]
 }.

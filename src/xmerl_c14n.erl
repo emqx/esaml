@@ -20,6 +20,11 @@
 -include_lib("xmerl/include/xmerl.hrl").
 -include_lib("public_key/include/public_key.hrl").
 
+%% A name or namespace is an atom when the document comes from `xmerl_scan', and
+%% can be a string when it comes from `esaml_xml'.
+to_string(Name) when is_atom(Name) -> atom_to_list(Name);
+to_string(Name) when is_list(Name) -> Name.
+
 %% @doc Returns the canonical namespace-URI-prefix-resolved version of an XML name.
 %% @private
 -spec canon_name(Prefix :: string(), Name :: string() | atom(), Nsp :: #xmlNamespace{}) -> string().
@@ -31,7 +36,7 @@ canon_name(Ns, Name, Nsp) ->
             case proplists:get_value(Ns, Nsp#xmlNamespace.nodes) of
                 undefined ->
                     error({ns_not_found, Ns, Nsp});
-                Uri -> atom_to_list(Uri)
+                Uri -> to_string(Uri)
             end
     end,
     NsPart = if is_atom(NsPartRaw) -> atom_to_list(NsPartRaw); true -> NsPartRaw end,
@@ -176,7 +181,7 @@ c14n(#xmlAttribute{nsinfo = NsInfo, name = Name, value = Value}, _KnownNs, Activ
                 _ -> error("attribute namespace is not active")
             end;
         _ ->
-            ["\"",xml_safe_string(Value, true),"=\"",atom_to_list(Name)," " | Acc]
+            ["\"",xml_safe_string(Value, true),"=\"",to_string(Name)," " | Acc]
     end;
 
 c14n(Elem = #xmlElement{}, KnownNSIn, ActiveNSIn, Comments, InclNs, Acc) ->
@@ -190,7 +195,7 @@ c14n(Elem = #xmlElement{}, KnownNSIn, ActiveNSIn, Comments, InclNs, Acc) ->
     KnownNS = lists:foldl(fun({Ns, Uri}, Nss) ->
         case proplists:is_defined(Ns, Nss) of
             true -> Nss;
-            _ -> [{Ns, atom_to_list(Uri)} | Nss]
+            _ -> [{Ns, to_string(Uri)} | Nss]
         end
     end, KnownNSIn, Namespace#xmlNamespace.nodes),
 
@@ -209,7 +214,7 @@ c14n(Elem = #xmlElement{}, KnownNSIn, ActiveNSIn, Comments, InclNs, Acc) ->
         {ENs, EName} ->
             [EName, ":", ENs, "<" | Acc];
         _ ->
-            [atom_to_list(Elem#xmlElement.name), "<" | Acc]
+            [to_string(Elem#xmlElement.name), "<" | Acc]
     end,
     % xmlns definitions
     % Only declare the default namespace if:
@@ -247,7 +252,7 @@ c14n(Elem = #xmlElement{}, KnownNSIn, ActiveNSIn, Comments, InclNs, Acc) ->
         {Ns, Name} ->
             [">", Name, ":", Ns, "</" | Acc6];
         _ ->
-            [">",atom_to_list(Elem#xmlElement.name),"</" | Acc6]
+            [">",to_string(Elem#xmlElement.name),"</" | Acc6]
     end;
 
 % I do not give a shit
