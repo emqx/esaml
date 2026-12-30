@@ -282,6 +282,104 @@ rejected_documents_test_() ->
         ]
     ].
 
+tree_compatibility_test_() ->
+    [
+        {Title, ?_assertEqual(tree_view(scan_with_xmerl(Xml)), tree_view(scan(Xml)))}
+     || {Title, Xml} <- [
+            {"namespace shadowing and restoration", <<
+                "<Response xmlns='" ?PROTOCOL "' xmlns:v='urn:outer'>"
+                "<Assertion ID='a' xmlns='" ?ASSERTION "' xmlns:v='urn:inner' v:ID='b'>"
+                "<v:item/><local xmlns=''/><Issuer/></Assertion>"
+                "<v:item/><Status/></Response>"
+            >>},
+            {"mixed content in document order", <<
+                "<v:item xmlns:v='urn:vendor'>before &amp; after<!--comment-->"
+                "middle<?note keep?><v:empty/>caf&#233;\r\nend</v:item>"
+            >>}
+        ]
+    ].
+
+%% Compare XML names by spelling, attributes and namespace bindings by name,
+%% and children in document order. Omit scanner bookkeeping such as positions.
+tree_view(#xmlElement{name = Name, expanded_name = Expanded, nsinfo = NsInfo,
+                      namespace = #xmlNamespace{default = Default, nodes = Nodes},
+                      attributes = Attrs, content = Content}) ->
+    Bindings = lists:sort([{Prefix, name_string(Uri)} || {Prefix, Uri} <- Nodes]),
+    {element, name_string(Name), name_string(Expanded), NsInfo, name_string(Default), Bindings,
+        lists:sort([tree_view(A) || A <- Attrs]), lists:foldr(fun content_view/2, [], Content)};
+tree_view(#xmlAttribute{name = Name, expanded_name = Expanded, nsinfo = NsInfo, value = Value}) ->
+    {attribute, name_string(Name), name_string(Expanded), NsInfo, Value};
+tree_view(#xmlComment{value = Value}) ->
+    {comment, Value};
+tree_view(#xmlPI{name = Name, value = Value}) ->
+    {pi, name_string(Name), Value}.
+
+%% The scanners can split adjacent text at different character references.
+content_view(#xmlText{value = Value}, [{text, Next} | Rest]) ->
+    [{text, Value ++ Next} | Rest];
+content_view(#xmlText{value = Value}, Rest) ->
+    [{text, Value} | Rest];
+content_view(Node, Rest) ->
+    [tree_view(Node) | Rest].
+
+name_string({Namespace, Local}) -> {name_string(Namespace), name_string(Local)};
+name_string(Name) when is_atom(Name) -> atom_to_list(Name);
+name_string(Name) when is_list(Name) -> Name.
+
+decode_compatibility_test_() ->
+    [
+        {Title, fun() ->
+            {ok, Expected} = Decode(scan_with_xmerl(Xml)),
+            ?assertEqual({ok, Expected}, Decode(scan(Xml)))
+        end}
+     || {Title, Decode, Xml} <- [
+            {"assertion with subject and audience restrictions", fun esaml:decode_assertion/1, <<
+                "<a:Assertion xmlns:a='" ?ASSERTION "' Version='2.0' IssueInstant='2020-01-01T00:00:00Z'>"
+                "<a:Subject><a:NameID>caf&#233;<![CDATA[@example.org]]></a:NameID>"
+                "<a:SubjectConfirmation Method='urn:oasis:names:tc:SAML:2.0:cm:holder-of-key'>"
+                "<a:SubjectConfirmationData Recipient='/login' NotOnOrAfter='2020-01-01T00:05:00Z'/>"
+                "</a:SubjectConfirmation></a:Subject>"
+                "<a:Conditions NotBefore='2020-01-01T00:00:00Z' NotOnOrAfter='2020-01-01T00:10:00Z'>"
+                "<a:AudienceRestriction><a:Audience>urn:sp</a:Audience></a:AudienceRestriction>"
+                "</a:Conditions></a:Assertion>"
+            >>},
+            {"logout request", fun esaml:decode_logout_request/1, <<
+                "<p:LogoutRequest xmlns:p='" ?PROTOCOL "' xmlns='" ?ASSERTION "' "
+                "Version='2.0' IssueInstant='2020-01-01T00:00:00Z' Destination='/logout' "
+                "Reason='urn:oasis:names:tc:SAML:2.0:logout:admin'>"
+                "<Issuer>idp</Issuer><NameID>user</NameID></p:LogoutRequest>"
+            >>},
+            {"logout response", fun esaml:decode_logout_response/1, <<
+                "<LogoutResponse xmlns='" ?PROTOCOL "' Version='2.0' "
+                "IssueInstant='2020-01-01T00:00:00Z' Destination='/logout'>"
+                "<Issuer xmlns='" ?ASSERTION "'>idp</Issuer>"
+                "<Status><StatusCode Value='urn:oasis:names:tc:SAML:2.0:status:Success'/></Status>"
+                "</LogoutResponse>"
+            >>}
+        ]
+    ].
+
+%% xmerl_scan normalizes whitespace differently in these cases.
+canonical_whitespace_test() ->
+    Xml = <<"<a b='x\r\ny&#10; z'>user<!--comment--> name&#13;</a>">>,
+    ?assertEqual("<a b=\"x y&#xA; z\">user name&#xD;</a>", xmerl_c14n:c14n(scan(Xml), false)).
+
+%% The prefix list must be found by XPath even when the IdP uses custom prefixes.
+inclusive_namespaces_digest_test() ->
+    Xml = <<
+        "<Assertion xmlns='" ?ASSERTION "' xmlns:xs='http://www.w3.org/2001/XMLSchema'>"
+        "<s:Signature xmlns:s='http://www.w3.org/2000/09/xmldsig#'>"
+        "<s:SignedInfo><s:Reference><s:Transforms>"
+        "<s:Transform Algorithm='http://www.w3.org/2001/10/xml-exc-c14n#'>"
+        "<c:InclusiveNamespaces xmlns:c='http://www.w3.org/2001/10/xml-exc-c14n#' PrefixList='xs'/>"
+        "</s:Transform></s:Transforms></s:Reference></s:SignedInfo></s:Signature>"
+        "</Assertion>"
+    >>,
+    Expected = xmerl_dsig:digest(scan_with_xmerl(Xml)),
+    WithoutPrefix = binary:replace(Xml, <<"PrefixList='xs'">>, <<"PrefixList=''">>),
+    ?assertNotEqual(Expected, xmerl_dsig:digest(scan_with_xmerl(WithoutPrefix))),
+    ?assertEqual(Expected, xmerl_dsig:digest(scan(Xml))).
+
 %% The canonical form must not depend on the parser
 canonical_form_test_() ->
     [
