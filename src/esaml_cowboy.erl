@@ -182,8 +182,3 @@ validate_assertion(SP, DuplicateFun, Req) ->
                 {error, E} -> {error, E, Req2}
             end
     end.
-
--ifdef(TEST).
--include_lib("eunit/include/eunit.hrl").
-
--endif.

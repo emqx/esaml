@@ -20,6 +20,10 @@
 -export([config/2, config/1, to_xml/1, decode_response/1, decode_assertion/1, validate_assertion/3]).
 -export([decode_logout_request/1, decode_logout_response/1, decode_idp_metadata/1]).
 
+-ifdef(TEST).
+-export([status_code_map/1]).
+-endif.
+
 -type org() :: #esaml_org{}.
 -type contact() :: #esaml_contact{}.
 -type sp_metadata() :: #esaml_sp_metadata{}.
@@ -40,7 +44,10 @@
 -type localized_string() :: string() | [{Locale :: atom(), LocalizedString :: string()}].
 -type name_format() :: email | x509 | windows | krb | persistent | transient | unknown.
 -type logout_reason() :: user | admin.
--type status_code() :: success | request_error | response_error | bad_version | authn_failed | bad_attr | denied | bad_binding | unknown.
+-type status_code() :: success | request_error | response_error | bad_version | authn_failed | bad_attr | denied | bad_binding | unknown |
+    'Requester' | 'Responder' | 'InvalidNameIDPolicy' | 'NoAuthnContext' | 'NoAvailableIDP' | 'NoPassive' | 'NoSupportedIDP' |
+    'PartialLogout' | 'ProxyCountExceeded' | 'RequestUnsupported' | 'RequestVersionDeprecated' | 'RequestVersionTooHigh' |
+    'RequestVersionTooLow' | 'ResourceNotRecognized' | 'TooManyResponses' | 'UnknownAttrProfile' | 'UnknownPrincipal'.
 -type version() :: string().
 -type datetime() :: string() | binary().
 -type condition() :: {not_before, esaml:datetime()} | {not_on_or_after, esaml:datetime()} | {audience, string()}.
@@ -88,14 +95,30 @@ nameid_map(S) when is_list(S) -> unknown.
 subject_method_map("urn:oasis:names:tc:SAML:2.0:cm:bearer") -> bearer;
 subject_method_map(_) -> unknown.
 
--spec status_code_map(string()) -> status_code() | atom().
+-spec status_code_map(string()) -> status_code().
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:Success") -> success;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:VersionMismatch") -> bad_version;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:AuthnFailed") -> authn_failed;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:InvalidAttrNameOrValue") -> bad_attr;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestDenied") -> denied;
 status_code_map("urn:oasis:names:tc:SAML:2.0:status:UnsupportedBinding") -> bad_binding;
-status_code_map(Urn = "urn:" ++ _) -> list_to_atom(lists:last(string:tokens(Urn, ":")));
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:Requester") -> 'Requester';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:Responder") -> 'Responder';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:InvalidNameIDPolicy") -> 'InvalidNameIDPolicy';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext") -> 'NoAuthnContext';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoAvailableIDP") -> 'NoAvailableIDP';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoPassive") -> 'NoPassive';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:NoSupportedIDP") -> 'NoSupportedIDP';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:PartialLogout") -> 'PartialLogout';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:ProxyCountExceeded") -> 'ProxyCountExceeded';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestUnsupported") -> 'RequestUnsupported';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestVersionDeprecated") -> 'RequestVersionDeprecated';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooHigh") -> 'RequestVersionTooHigh';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooLow") -> 'RequestVersionTooLow';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:ResourceNotRecognized") -> 'ResourceNotRecognized';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:TooManyResponses") -> 'TooManyResponses';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:UnknownAttrProfile") -> 'UnknownAttrProfile';
+status_code_map("urn:oasis:names:tc:SAML:2.0:status:UnknownPrincipal") -> 'UnknownPrincipal';
 status_code_map(S) when is_list(S) -> unknown.
 
 -spec rev_status_code_map(status_code()) -> string().
@@ -116,7 +139,8 @@ logout_reason_map(S) when is_list(S) -> unknown.
 rev_logout_reason_map(user) -> "urn:oasis:names:tc:SAML:2.0:logout:user";
 rev_logout_reason_map(admin) -> "urn:oasis:names:tc:SAML:2.0:logout:admin".
 
--spec common_attrib_map(string()) -> atom().
+%% Attributes that are not in this list keep their name as a string.
+-spec common_attrib_map(string()) -> atom() | string().
 common_attrib_map("urn:oid:2.16.840.1.113730.3.1.3") -> employeeNumber;
 common_attrib_map("urn:oid:1.3.6.1.4.1.5923.1.1.1.6") -> eduPersonPrincipalName;
 common_attrib_map("urn:oid:0.9.2342.19200300.100.1.3") -> mail;
@@ -130,8 +154,8 @@ common_attrib_map("urn:oid:1.3.6.1.4.1.5923.1.1.1.9") -> eduPersonScopedAffiliat
 common_attrib_map("urn:oid:2.16.840.1.113730.3.1.4") -> employeeType;
 common_attrib_map("urn:oid:0.9.2342.19200300.100.1.1") -> uid;
 common_attrib_map("urn:oid:2.5.4.4") -> surName;
-common_attrib_map(Uri = "http://" ++ _) -> list_to_atom(lists:last(string:tokens(Uri, "/")));
-common_attrib_map(Other) when is_list(Other) -> list_to_atom(Other).
+common_attrib_map(Uri = "http://" ++ _) -> lists:last(string:tokens(Uri, "/"));
+common_attrib_map(Other) when is_list(Other) -> Other.
 
 -include("xmerl_xpath_macros.hrl").
 
@@ -265,7 +289,7 @@ decode_assertion_conditions(Xml) ->
         end
     ], []).
 
--spec decode_assertion_attributes(#xmlElement{}) -> {ok, [{atom(), string()}]} | {error, term()}.
+-spec decode_assertion_attributes(#xmlElement{}) -> {ok, [{atom() | string(), string() | [string()]}]} | {error, term()}.
 decode_assertion_attributes(Xml) ->
     Ns = [{"saml", 'urn:oasis:names:tc:SAML:2.0:assertion'}],
     Attrs = xmerl_xpath:string("/saml:AttributeStatement/saml:Attribute", Xml, [{namespace, Ns}]),
@@ -534,112 +558,3 @@ to_xml(#esaml_sp_metadata{org = #esaml_org{name = OrgName, displayname = OrgDisp
     });
 
 to_xml(_) -> error("unknown record").
-
-
--ifdef(TEST).
--include_lib("eunit/include/eunit.hrl").
-
-decode_response_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\" Destination=\"foo\"></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    ?assertMatch({ok, #esaml_response{issue_instant = "2013-01-01T01:01:01Z", destination = "foo", status = unknown}}, Resp).
-
-decode_response_no_version_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" IssueInstant=\"2013-01-01T01:01:01Z\" Destination=\"foo\"></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {error, bad_version} = Resp.
-
-decode_response_no_issue_instant_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" Destination=\"foo\"></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {error, bad_response} = Resp.
-
-decode_response_destination_optional_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\"></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {ok, #esaml_response{issue_instant = "2013-01-01T01:01:01Z", status = unknown}} = Resp.
-
-decode_response_status_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\"><saml:Issuer>foo</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\" /></samlp:Status></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {ok, #esaml_response{issue_instant = "2013-01-01T01:01:01Z", status = success, issuer = "foo"}} = Resp.
-
-decode_response_bad_assertion_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\"><saml:Issuer>foo</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\" /></samlp:Status><saml:Assertion></saml:Assertion></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {error, bad_version} = Resp.
-
-decode_assertion_no_recipient_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\"><saml:Issuer>foo</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\" /></samlp:Status><saml:Assertion Version=\"2.0\" IssueInstant=\"test\"><saml:Issuer>foo</saml:Issuer><saml:Subject><saml:NameID>foobar</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\" /></saml:Subject></saml:Assertion></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {error, bad_recipient} = Resp.
-
-decode_assertion_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\"><saml:Issuer>foo</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\" /></samlp:Status><saml:Assertion Version=\"2.0\" IssueInstant=\"test\"><saml:Issuer>foo</saml:Issuer><saml:Subject><saml:NameID>foobar</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData Recipient=\"foobar123\" /></saml:SubjectConfirmation></saml:Subject></saml:Assertion></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {ok, #esaml_response{issue_instant = "2013-01-01T01:01:01Z", issuer = "foo", status = success, assertion = #esaml_assertion{issue_instant = "test", issuer = "foo", recipient = "foobar123", subject = #esaml_subject{name = "foobar", confirmation_method = bearer}}}} = Resp.
-
-decode_conditions_test() ->
-    {Doc, _} = xmerl_scan:string("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"2013-01-01T01:01:01Z\"><saml:Issuer>foo</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\" /></samlp:Status><saml:Assertion Version=\"2.0\" IssueInstant=\"test\"><saml:Issuer>foo</saml:Issuer><saml:Subject><saml:NameID>foobar</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData Recipient=\"foobar123\" /></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"before\" NotOnOrAfter=\"notafter\"><saml:AudienceRestriction><saml:Audience>foobaraudience</saml:Audience></saml:AudienceRestriction></saml:Conditions></saml:Assertion></samlp:Response>", [{namespace_conformant, true}]),
-    Resp = decode_response(Doc),
-    {ok, #esaml_response{assertion = #esaml_assertion{conditions = Conds}}} = Resp,
-    [{audience, "foobaraudience"}, {not_before, "before"}, {not_on_or_after, "notafter"}] = lists:sort(Conds).
-
-decode_attributes_test() ->
-    {Doc, _} = xmerl_scan:string("<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" IssueInstant=\"test\"><saml:Subject><saml:NameID>foobar</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData Recipient=\"foobar123\" /></saml:SubjectConfirmation></saml:Subject><saml:AttributeStatement><saml:Attribute Name=\"urn:oid:0.9.2342.19200300.100.1.3\"><saml:AttributeValue>test@test.com</saml:AttributeValue></saml:Attribute><saml:Attribute Name=\"foo\"><saml:AttributeValue>george</saml:AttributeValue><saml:AttributeValue>bar</saml:AttributeValue></saml:Attribute><saml:Attribute Name=\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"><saml:AttributeValue>test@test.com</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>", [{namespace_conformant, true}]),
-    Assertion = decode_assertion(Doc),
-    {ok, #esaml_assertion{attributes = Attrs}} = Assertion,
-    [{emailaddress, "test@test.com"}, {foo, ["george", "bar"]}, {mail, "test@test.com"}] = lists:sort(Attrs).
-
-validate_assertion_test() ->
-    Now = erlang:localtime_to_universaltime(erlang:localtime()),
-    DeathSecs = calendar:datetime_to_gregorian_seconds(Now) + 1,
-    Death = esaml_util:datetime_to_saml(calendar:gregorian_seconds_to_datetime(DeathSecs)),
-
-    Ns = #xmlNamespace{nodes = [{"saml", 'urn:oasis:names:tc:SAML:2.0:assertion'}]},
-
-    E1 = esaml_util:build_nsinfo(Ns, #xmlElement{name = 'saml:Assertion',
-        attributes = [#xmlAttribute{name = 'xmlns:saml', value = "urn:oasis:names:tc:SAML:2.0:assertion"}, #xmlAttribute{name = 'Version', value = "2.0"}, #xmlAttribute{name = 'IssueInstant', value = "now"}],
-        content = [
-            #xmlElement{name = 'saml:Subject', content = [
-                #xmlElement{name = 'saml:SubjectConfirmation', content = [
-                    #xmlElement{name = 'saml:SubjectConfirmationData',
-                        attributes = [#xmlAttribute{name = 'Recipient', value = "foobar"},
-                                      #xmlAttribute{name = 'NotOnOrAfter', value = Death}]
-                    } ]} ]},
-            #xmlElement{name = 'saml:Conditions', content = [
-                #xmlElement{name = 'saml:AudienceRestriction', content = [
-                    #xmlElement{name = 'saml:Audience', content = [#xmlText{value = "foo"}]}] }] } ]
-    }),
-    {ok, Assertion} = validate_assertion(E1, "foobar", "foo"),
-    #esaml_assertion{issue_instant = "now", recipient = "foobar", subject = #esaml_subject{notonorafter = Death}, conditions = [{audience, "foo"}]} = Assertion,
-    {error, bad_recipient} = validate_assertion(E1, "foo", "something"),
-    {error, bad_audience} = validate_assertion(E1, "foobar", "something"),
-
-    E2 = esaml_util:build_nsinfo(Ns, #xmlElement{name = 'saml:Assertion',
-        attributes = [#xmlAttribute{name = 'xmlns:saml', value = "urn:oasis:names:tc:SAML:2.0:assertion"}, #xmlAttribute{name = 'Version', value = "2.0"}, #xmlAttribute{name = 'IssueInstant', value = "now"}],
-        content = [
-            #xmlElement{name = 'saml:Subject', content = [
-                #xmlElement{name = 'saml:SubjectConfirmation', content = [ ]} ]},
-            #xmlElement{name = 'saml:Conditions', content = [
-                #xmlElement{name = 'saml:AudienceRestriction', content = [
-                    #xmlElement{name = 'saml:Audience', content = [#xmlText{value = "foo"}]}] }] } ]
-    }),
-    {error, bad_recipient} = validate_assertion(E2, "", "").
-
-validate_stale_assertion_test() ->
-    Ns = #xmlNamespace{nodes = [{"saml", 'urn:oasis:names:tc:SAML:2.0:assertion'}]},
-    OldStamp = esaml_util:datetime_to_saml({{1990,1,1}, {1,1,1}}),
-    E1 = esaml_util:build_nsinfo(Ns, #xmlElement{name = 'saml:Assertion',
-        attributes = [#xmlAttribute{name = 'xmlns:saml', value = "urn:oasis:names:tc:SAML:2.0:assertion"}, #xmlAttribute{name = 'Version', value = "2.0"}, #xmlAttribute{name = 'IssueInstant', value = "now"}],
-        content = [
-            #xmlElement{name = 'saml:Subject', content = [
-                #xmlElement{name = 'saml:SubjectConfirmation', content = [
-                    #xmlElement{name = 'saml:SubjectConfirmationData',
-                        attributes = [#xmlAttribute{name = 'Recipient', value = "foobar"},
-                                      #xmlAttribute{name = 'NotOnOrAfter', value = OldStamp}]
-                    } ]} ]} ]
-    }),
-    {error, stale_assertion} = validate_assertion(E1, "foobar", "foo").
-
--endif.
