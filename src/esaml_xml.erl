@@ -72,14 +72,14 @@ handle_event({startElement, _Uri, Local, {Prefix, _}, Attributes}, State0) ->
     State = #state{namespace = Outer, declared = Declared, open = Open} = flush_text(State0),
     Namespace = lists:foldr(fun declare/2, Outer, Declared),
     {Name, NsInfo, ExpandedName} = element_name(Prefix, Local, Namespace),
+    Attrs = [attribute(A, Namespace) || A <- Attributes],
+    check_unique_attributes(Attrs, #{}),
     Element = #xmlElement{
         name = Name,
         nsinfo = NsInfo,
         expanded_name = ExpandedName,
         namespace = Namespace,
-        attributes =
-            [declaration(D, Namespace) || D <- lists:reverse(Declared)] ++
-                [attribute(A, Namespace) || A <- Attributes],
+        attributes = [declaration(D, Namespace) || D <- lists:reverse(Declared)] ++ Attrs,
         content = []
     },
     State#state{namespace = Namespace, declared = [], open = [{Element, Outer} | Open]};
@@ -124,6 +124,15 @@ declaration({Prefix, Uri}, Namespace) ->
         namespace = Namespace,
         value = Uri
     }.
+
+%% Different prefixes can resolve to the same namespace.
+check_unique_attributes([], _Seen) ->
+    ok;
+check_unique_attributes([#xmlAttribute{expanded_name = Name} | Rest], Seen) ->
+    case maps:is_key(Name, Seen) of
+        true -> invalid({duplicate_attribute, Name});
+        false -> check_unique_attributes(Rest, Seen#{Name => true})
+    end.
 
 attribute({_Uri, "", Local, Value}, Namespace) ->
     %% The default namespace does not apply to attributes
@@ -278,6 +287,7 @@ rejected_documents_test_() ->
             {"undeclared prefix", <<"<p:a/>">>},
             {"undeclared attribute prefix", <<"<a p:b='1'/>">>},
             {"duplicate attribute", <<"<a b='1' b='2'/>">>},
+            {"duplicate expanded attribute name", <<"<a xmlns:p='urn:x' xmlns:q='urn:x' p:b='1' q:b='2'/>">>},
             {"duplicate declaration", <<"<a xmlns:p='urn:1' xmlns:p='urn:2'/>">>}
         ]
     ].

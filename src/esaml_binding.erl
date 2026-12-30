@@ -42,6 +42,10 @@ xml_payload_type(Xml) ->
 
 %% @doc Unpack and parse a SAMLResponse with given encoding
 %%
+%% Use the returned tree for decoding and signature verification. It can contain
+%% string names. For signing and HTTP encoding, use the atom-named trees
+%% produced by `esaml:to_xml/1'.
+%%
 %% Raises an error when the message is not valid, or when the XML document is
 %% larger than 1 MiB.
 -spec decode_response(SAMLEncoding :: binary(), SAMLResponse :: binary()) -> #xmlElement{}.
